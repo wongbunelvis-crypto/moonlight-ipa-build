@@ -1,0 +1,38 @@
+name: build-ipa
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Clone Moonlight iOS
+        run: git clone --recursive --depth 1 https://github.com/moonlight-stream/moonlight-ios.git src
+
+      - name: Build (unsigned)
+        run: |
+          cd src
+          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight \
+            -configuration Release -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_ENTITLEMENTS="" \
+            build
+
+      - name: Package IPA
+        run: |
+          APP=$(find src/build/Build/Products -name "Moonlight.app" -maxdepth 4 | head -n 1)
+          echo "app=$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qr Moonlight.ipa Payload
+          ls -lh Moonlight.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Moonlight-ipa
+          path: out/Moonlight.ipa
+          retention-days: 1
