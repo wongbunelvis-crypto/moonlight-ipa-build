@@ -93,7 +93,7 @@ jobs:
               "        if (![defs6 boolForKey:@\"lmForce6\"]) {\n"
               "            DataManager* dm6 = [[DataManager alloc] init];\n"
               "            TemporarySettings* st6 = [dm6 getSettings];\n"
-              "            [dm6 saveSettingsWithBitrate:15000 framerate:60 height:1080 width:1920 audioConfig:[st6.audioConfig integerValue] onscreenControls:1 optimizeGames:NO multiController:[st6.multiController boolValue] swapABXYButtons:[st6.swapABXYButtons boolValue] audioOnPC:[st6.playAudioOnPC boolValue] preferredCodec:(uint32_t)st6.preferredCodec useFramePacing:YES enableHdr:[st6.enableHdr boolValue] btMouseSupport:[st6.btMouseSupport boolValue] absoluteTouchMode:YES statsOverlay:NO];\n"
+              "            [dm6 saveSettingsWithBitrate:15000 framerate:60 height:1080 width:1920 audioConfig:[st6.audioConfig integerValue] onscreenControls:1 optimizeGames:NO multiController:st6.multiController swapABXYButtons:st6.swapABXYButtons audioOnPC:st6.playAudioOnPC preferredCodec:(uint32_t)st6.preferredCodec useFramePacing:YES enableHdr:st6.enableHdr btMouseSupport:st6.btMouseSupport absoluteTouchMode:YES statsOverlay:NO];\n"
               "            [defs6 setBool:YES forKey:@\"lmForce6\"];\n"
               "            [defs6 synchronize];\n"
               "        }\n"
