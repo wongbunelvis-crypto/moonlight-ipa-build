@@ -109,6 +109,20 @@ jobs:
           s = s.replace(oldq, 'if (0) {', 1)
           open(cs, 'w').write(s)
 
+          sv = 'Limelight/ViewControllers/StreamFrameViewController.m'
+          s = open(sv).read()
+          import re as _re
+          _p1 = r'- \(void\) streamExitRequested \{\n.*?\n\}'
+          assert _re.search(_p1, s, _re.S), 'streamExitRequested not found'
+          s = _re.sub(_p1, '- (void) streamExitRequested {\n    Log(LOG_I, @"gamepad exit ignored");\n}', s, count=1, flags=_re.S)
+          _p2 = r'- \(void\)applicationDidEnterBackground:\(UIApplication \*\)application \{\n.*?\n\}'
+          assert _re.search(_p2, s, _re.S), 'didEnterBackground not found'
+          s = _re.sub(_p2, '- (void)applicationDidEnterBackground:(UIApplication *)application {\n    Log(LOG_I, @"backgrounded, keep stream");\n}', s, count=1, flags=_re.S)
+          _p3 = r'- \(void\)inactiveTimerExpired:\(NSTimer\*\)timer \{\n.*?\n\}'
+          assert _re.search(_p3, s, _re.S), 'inactiveTimer not found'
+          s = _re.sub(_p3, '- (void)inactiveTimerExpired:(NSTimer*)timer {\n    _inactivityTimer = nil;\n}', s, count=1, flags=_re.S)
+          open(sv, 'w').write(s)
+
           print('patched ok')
           PY
           cd ..
