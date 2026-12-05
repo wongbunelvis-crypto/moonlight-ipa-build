@@ -1,5 +1,4 @@
 name: build-ipa
-
 on:
   workflow_dispatch:
 
@@ -10,29 +9,35 @@ jobs:
       - name: Clone Moonlight iOS
         run: git clone --recursive --depth 1 https://github.com/moonlight-stream/moonlight-ios.git src
 
-      - name: Build (unsigned)
+      - name: Remove App Store LAN restriction
         run: |
           cd src
-          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight \
-            -configuration Release -sdk iphoneos \
-            -destination "generic/platform=iOS" \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" CODE_SIGNING_ENTITLEMENTS="" \
-            build
+          python3 - <<'PY'
+          p='Moonlight.xcodeproj/project.pbxproj'
+          s=open(p).read()
+          s2=s.replace('\t\t\t\t\tENABLE_APP_STORE_RESTRICTIONS,\n','')
+          assert s2!=s, 'macro not found'
+          open(p,'w').write(s2)
+          print('patched')
+          PY
+          ! grep -q ENABLE_APP_STORE_RESTRICTIONS Moonlight.xcodeproj/project.pbxproj
+
+      - name: Build unsigned
+        run: |
+          cd src
+          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
 
       - name: Package IPA
         run: |
-          APP=$(find src/build/Build/Products -name "Moonlight.app" -maxdepth 4 | head -n 1)
+          set -e
+          APP=$(find src/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n1)
           echo "app=$APP"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
-          cd out
-          zip -qr Moonlight.ipa Payload
-          ls -lh Moonlight.ipa
+          cd out && zip -qr Moonlight-WAN.ipa Payload && ls -lh Moonlight-WAN.ipa
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Moonlight-ipa
-          path: out/Moonlight.ipa
+          name: Moonlight-WAN-ipa
+          path: out/Moonlight-WAN.ipa
           retention-days: 1
