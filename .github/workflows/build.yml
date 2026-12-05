@@ -80,7 +80,7 @@ jobs:
           s = s.replace(anchor2 + auto, anchor2 + auto, 1)
           old_fail = "            self->_pairAlert = nil;\n        }\n    });\n"
           assert old_fail in s, 'pairFailed anchor missing'
-          new_fail = "            self->_pairAlert = nil;\n        }\n        else {\n            [self displayPairingFailureDialog:message];\n        }\n    });\n"
+          new_fail = "            self->_pairAlert = nil;\n        }\n    });\n"
           s = s.replace(old_fail, new_fail, 1)
           open(mf,'w').write(s)
 
@@ -93,7 +93,7 @@ jobs:
               "        if (![defs6 boolForKey:@\"lmForce6\"]) {\n"
               "            DataManager* dm6 = [[DataManager alloc] init];\n"
               "            TemporarySettings* st6 = [dm6 getSettings];\n"
-              "            [dm6 saveSettingsWithBitrate:15000 framerate:60 height:1080 width:1920 audioConfig:[st6.audioConfig integerValue] onscreenControls:1 optimizeGames:NO multiController:st6.multiController swapABXYButtons:st6.swapABXYButtons audioOnPC:st6.playAudioOnPC preferredCodec:(uint32_t)st6.preferredCodec useFramePacing:YES enableHdr:st6.enableHdr btMouseSupport:st6.btMouseSupport absoluteTouchMode:YES statsOverlay:NO];\n"
+              "            [dm6 saveSettingsWithBitrate:10000 framerate:60 height:1080 width:1920 audioConfig:[st6.audioConfig integerValue] onscreenControls:1 optimizeGames:NO multiController:st6.multiController swapABXYButtons:st6.swapABXYButtons audioOnPC:st6.playAudioOnPC preferredCodec:(uint32_t)st6.preferredCodec useFramePacing:YES enableHdr:st6.enableHdr btMouseSupport:st6.btMouseSupport absoluteTouchMode:YES statsOverlay:NO];\n"
               "            [defs6 setBool:YES forKey:@\"lmForce6\"];\n"
               "            [defs6 synchronize];\n"
               "        }\n"
@@ -101,6 +101,13 @@ jobs:
           )
           s = s.replace(anchor3, v6block + anchor3, 1)
           open(mf,'w').write(s)
+
+          cs = 'Limelight/Input/ControllerSupport.m'
+          s = open(cs).read()
+          oldq = 'if (controller.lastButtonFlags == (PLAY_FLAG | BACK_FLAG | LB_FLAG | RB_FLAG)) {'
+          assert oldq in s, 'quit combo not found'
+          s = s.replace(oldq, 'if (0) {', 1)
+          open(cs, 'w').write(s)
 
           print('patched ok')
           PY
