@@ -33,6 +33,57 @@ jobs:
           assert key in s, 'startPairing not found'
           s2=s.replace(key, key+'\n    return; // auto pair on host\n', 1)
           open(mf,'w').write(s2)
+
+          # ---- v4: fixed WAN host + visible pairing failure ----
+          s = open(mf).read()
+          anchor = "    [self retrieveSavedHosts];\n"
+          assert anchor in s, 'retrieveSavedHosts anchor missing'
+          clean = (
+              "    {\n"
+              "        NSUserDefaults* defs = [NSUserDefaults standardUserDefaults];\n"
+              "        if (![defs boolForKey:@\"lmAutoClean4\"]) {\n"
+              "            DataManager* dm0 = [[DataManager alloc] init];\n"
+              "            for (TemporaryHost* oh in [hostList allObjects]) { [dm0 removeHost:oh]; }\n"
+              "            @synchronized(hostList) { [hostList removeAllObjects]; }\n"
+              "            [defs setBool:YES forKey:@\"lmAutoClean4\"];\n"
+              "            [defs synchronize];\n"
+              "        }\n"
+              "    }\n"
+          )
+          s = s.replace(anchor, anchor + clean, 1)
+
+          anchor2 = "    _discMan = [[DiscoveryManager alloc] initWithHosts:[hostList allObjects] andCallback:self];\n"
+          assert anchor2 in s, 'discMan anchor missing'
+          auto = (
+              "    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{\n"
+              "        for (int attempt = 0; attempt < 6; attempt++) {\n"
+              "            __block BOOL finished = NO;\n"
+              "            __block BOOL okHost = NO;\n"
+              "            [self->_discMan discoverHost:@\"1.64.18.172\" withCallback:^(TemporaryHost* h2, NSString* e2){\n"
+              "                if (h2 != nil) {\n"
+              "                    okHost = YES;\n"
+              "                    dispatch_async(dispatch_get_main_queue(), ^{\n"
+              "                        @synchronized(hostList) { [hostList addObject:h2]; }\n"
+              "                        [self updateHosts];\n"
+              "                    });\n"
+              "                }\n"
+              "                finished = YES;\n"
+              "            }];\n"
+              "            for (int w = 0; w < 90 && !finished; w++) { usleep(1000000); }\n"
+              "            if (okHost) { break; }\n"
+              "            usleep(5000000);\n"
+              "        }\n"
+              "    });\n"
+          )
+          s = s.replace(anchor2, anchor2 + auto, 1)
+
+          s = s.replace(anchor2 + auto, anchor2 + auto, 1)
+          old_fail = "            self->_pairAlert = nil;\n        }\n    });\n"
+          assert old_fail in s, 'pairFailed anchor missing'
+          new_fail = "            self->_pairAlert = nil;\n        }\n        else {\n            [self displayPairingFailureDialog:message];\n        }\n    });\n"
+          s = s.replace(old_fail, new_fail, 1)
+          open(mf,'w').write(s)
+
           print('patched ok')
           PY
           cd ..
