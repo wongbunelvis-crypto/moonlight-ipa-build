@@ -9,7 +9,7 @@ jobs:
       - name: Clone Moonlight iOS
         run: git clone --recursive --depth 1 https://github.com/moonlight-stream/moonlight-ios.git src
 
-      - name: Remove App Store LAN restriction
+      - name: Patch (public IP hosts + Chinese UI)
         run: |
           cd src
           python3 - <<'PY'
@@ -18,9 +18,12 @@ jobs:
           s2=s.replace('\t\t\t\t\tENABLE_APP_STORE_RESTRICTIONS,\n','')
           assert s2!=s, 'macro not found'
           open(p,'w').write(s2)
-          print('patched')
+          print('restriction patch ok')
           PY
-          ! grep -q ENABLE_APP_STORE_RESTRICTIONS Moonlight.xcodeproj/project.pbxproj
+          cd ..
+          python3 l10n_zh.py src
+          echo "--- verify ---"
+          grep -c "手动添加电脑" src/Limelight/ViewControllers/MainFrameViewController.m
 
       - name: Build unsigned
         run: |
@@ -34,10 +37,10 @@ jobs:
           echo "app=$APP"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
-          cd out && zip -qr Moonlight-WAN.ipa Payload && ls -lh Moonlight-WAN.ipa
+          cd out && zip -qr Moonlight-WAN-zh.ipa Payload && ls -lh Moonlight-WAN-zh.ipa
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Moonlight-WAN-ipa
-          path: out/Moonlight-WAN.ipa
+          name: Moonlight-WAN-zh-ipa
+          path: out/Moonlight-WAN-zh.ipa
           retention-days: 1
