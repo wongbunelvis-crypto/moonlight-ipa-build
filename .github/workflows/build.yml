@@ -5,6 +5,8 @@ on:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      LM_HOST: ${{ vars.LM_HOST_IP }}
     steps:
       - name: Clone Moonlight iOS
         run: git clone --recursive --depth 1 https://github.com/moonlight-stream/moonlight-ios.git src
@@ -397,15 +399,17 @@ jobs:
           PY
           python3 - <<'PY2'
           import os
+          HOST = (os.environ.get('LM_HOST') or '').strip() or '192.168.1.100'
+          print('host =', HOST if HOST != '192.168.1.100' else 'placeholder')
           for dp,_,fs in os.walk('src'):
               for f in fs:
                   if not f.endswith(('.m','.h','.storyboard')): continue
                   p=os.path.join(dp,f)
                   t=open(p,encoding='utf-8',errors='surrogateescape').read()
                   if '1.64.18.172' in t:
-                      t=t.replace('1.64.18.172','58.152.231.78')
+                      t=t.replace('1.64.18.172',HOST)
                       open(p,'w',encoding='utf-8',errors='surrogateescape').write(t)
-                      print('ip updated in',p)
+                      print('host written into',p)
           print('ip refresh done')
           PY2
 
@@ -428,3 +432,4 @@ jobs:
           name: Moonlight-zh-nopin-ipa
           path: out/Moonlight-zh-nopin.ipa
           retention-days: 1
+
