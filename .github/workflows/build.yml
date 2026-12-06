@@ -1282,6 +1282,97 @@ jobs:
           print('PATCH V15 OK')
           PY
 
+      - name: v16 touch pass-through in absolute touch mode
+        run: |
+          python3 - <<'PY'
+          import os, sys
+
+          ROOT = 'src'
+          os.chdir(ROOT)
+
+          mp = 'Limelight/Input/KeyboardSupport.m'
+          s = open(mp, encoding='utf-8').read()
+
+          # ---- imports ----
+          if '#import "DataManager.h"' not in s:
+              anchor = '#import "KeyboardSupport.h"'
+              assert anchor in s
+              s = s.replace(anchor, anchor + '\n#import "DataManager.h"\n#import "TemporarySettings.h"', 1)
+
+          old_hit = '''- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+              if (_directMode && _tab.hidden == NO) {
+                  CGPoint pTab = [_tab convertPoint:point fromView:self];
+                  if (CGRectContainsPoint(_tab.bounds, pTab)) {
+                      return [super hitTest:point withEvent:event];
+                  }
+                  CGPoint pGear = [_gear convertPoint:point fromView:self];
+                  if (CGRectContainsPoint(_gear.bounds, pGear)) {
+                      return [super hitTest:point withEvent:event];
+                  }
+                  return nil;
+              }
+              return [super hitTest:point withEvent:event];
+          }'''
+
+          new_hit = '''- (BOOL)kbp_absTouchOn {
+              @try {
+                  TemporarySettings *ts = [[[DataManager alloc] init] getSettings];
+                  return ts && ts.absoluteTouchMode;
+              } @catch (NSException *e) {
+                  return NO;
+              }
+          }
+
+          - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+              if (_tab.hidden) {
+                  return [super hitTest:point withEvent:event];
+              }
+              // 左上「键鼠」按钮永远可点
+              CGPoint pTab = [_tab convertPoint:point fromView:self];
+              if (CGRectContainsPoint(_tab.bounds, pTab)) {
+                  return [super hitTest:point withEvent:event];
+              }
+              CGPoint pGear = [_gear convertPoint:point fromView:self];
+              if (CGRectContainsPoint(_gear.bounds, pGear)) {
+                  return [super hitTest:point withEvent:event];
+              }
+              // 键盘可见时，键盘区域吃掉触摸（按键要用）
+              if (!_panel.hidden && _keyOn) {
+                  CGPoint pKb = [_kbView convertPoint:point fromView:self];
+                  if (CGRectContainsPoint(_kbView.bounds, pKb)) {
+                      return [super hitTest:point withEvent:event];
+                  }
+              }
+              // 触屏模式（App 自带的绝对触控）或「直触」时，其余区域全部让给 Moonlight
+              if (_directMode || [self kbp_absTouchOn]) {
+                  return nil;
+              }
+              return [super hitTest:point withEvent:event];
+          }'''
+
+          assert old_hit in s, 'hitTest block not found'
+          s = s.replace(old_hit, new_hit, 1)
+
+          # ---- in absolute touch mode: hide pad, keep tab ----
+          old_apply = '''- (void)kbp_applymode {
+              if (_directMode) {'''
+          new_apply = '''- (void)kbp_applymode {
+              _kbpAbs = [self kbp_absTouchOn];
+              if (_directMode || _kbpAbs) {'''
+          assert old_apply in s
+          s = s.replace(old_apply, new_apply, 1)
+
+          # declare ivar
+          old_ivar = '''    BOOL _directMode;'''
+          new_ivar = '''    BOOL _directMode;
+              BOOL _kbpAbs;'''
+          assert old_ivar in s
+          s = s.replace(old_ivar, new_ivar, 1)
+
+          open(mp, 'w', encoding='utf-8').write(s)
+          print('PATCH V16 OK: pass-through when app absolute touch mode is on')
+          PY
+
       - name: Build unsigned
         run: |
           cd src
