@@ -1241,6 +1241,47 @@ jobs:
           print('PATCH V14 OK')
           PY
 
+      - name: v15 drop duplicate direct-touch switch
+        run: |
+          python3 - <<'PY'
+          import os, sys
+
+          ROOT = 'src'
+          os.chdir(ROOT)
+
+          mp = 'Limelight/Input/KeyboardSupport.m'
+          s = open(mp, encoding='utf-8').read()
+          assert 'KBPConfigVC' in s, 'v12 not applied'
+
+          # ------- remove the 触屏模式 row from the settings screen (it already exists in the app) -------
+          start = """    UILabel *l5 = [[UILabel alloc] initWithFrame:CGRectMake(24, y, W - 110, 24)];"""
+          end = """    y += 56;"""
+          i0 = s.index(start)
+          i1 = s.index(end, i0)
+          s = s[:i0] + s[i1 + len(end):]
+
+          # ------- update the hint text -------
+          old_hint = """    hint.text = @"触屏模式下只保留左上「键鼠」小按钮，其余区域手指直接点到电脑。改动会保存，重新串流后生效。";"""
+          new_hint = """    hint.text = @"触屏（直触）模式请在 App 设置里用原来的那项切换。这里的改动会保存，重新串流后生效。";"""
+          if old_hint in s:
+              s = s.replace(old_hint, new_hint, 1)
+
+          # ------- resetAll: drop the direct-mode reset line -------
+          old = """    [d setBool:NO forKey:@"kbpDirect"];"""
+          new = """    [d setBool:NO forKey:@"kbpDirect"];
+              (void)_modeSw;"""
+          s = s.replace(old, new, 1)
+
+          old = """    _keySw.on = YES; _padSw.on = YES; _modeSw.on = NO;"""
+          new = """    _keySw.on = YES; _padSw.on = YES;"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          open(mp, 'w', encoding='utf-8').write(s)
+          print('direct-touch row removed from KBP settings')
+          print('PATCH V15 OK')
+          PY
+
       - name: Build unsigned
         run: |
           cd src
