@@ -668,6 +668,190 @@ jobs:
           print('PATCH V10 OK')
           PY
 
+      - name: v11 pad toggle / direct mode / drag
+        run: |
+          python3 - <<'PY'
+          import os, sys
+
+          ROOT = 'src'
+          os.chdir(ROOT)
+
+          mp = 'Limelight/Input/KeyboardSupport.m'
+          s = open(mp, encoding='utf-8').read()
+          assert 'kbp_openSettings' in s, 'v10 patch not applied'
+
+          # ---------- A. ivars ----------
+          old = """    UISwitch *_keySw;
+              CGFloat _sens;
+              CGFloat _scrollSens;
+              BOOL _keyOn;
+          }"""
+          new = """    UISwitch *_keySw;
+              UISwitch *_padSw;
+              UISwitch *_modeSw;
+              CGFloat _sens;
+              CGFloat _scrollSens;
+              BOOL _keyOn;
+              BOOL _padOn;
+              BOOL _directMode;
+          }"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          # ---------- B. prefs ----------
+          old = """    _keyOn = [d objectForKey:@"kbpKeyOn"] ? [d boolForKey:@"kbpKeyOn"] : YES;
+          }"""
+          new = """    _keyOn = [d objectForKey:@"kbpKeyOn"] ? [d boolForKey:@"kbpKeyOn"] : YES;
+              _padOn = [d objectForKey:@"kbpPadOn"] ? [d boolForKey:@"kbpPadOn"] : YES;
+              _directMode = [d objectForKey:@"kbpDirect"] ? [d boolForKey:@"kbpDirect"] : NO;
+          }"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          old = """    [d setBool:_keyOn forKey:@"kbpKeyOn"];"""
+          new = """    [d setBool:_keyOn forKey:@"kbpKeyOn"];
+              [d setBool:_padOn forKey:@"kbpPadOn"];
+              [d setBool:_directMode forKey:@"kbpDirect"];"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          # ---------- C. handlers ----------
+          old = """- (void)kbp_reset {"""
+          new = """- (void)kbp_padChanged:(UISwitch *)sw {
+              _padOn = sw.on;
+              _padTouch.hidden = !_padOn;
+              [self kbp_saveprefs];
+          }
+
+          - (void)kbp_modeChanged:(UISwitch *)sw {
+              _directMode = sw.on;
+              [self kbp_applymode];
+              [self kbp_saveprefs];
+          }
+
+          - (void)kbp_applymode {
+              if (_directMode) {
+                  _panel.hidden = YES;
+                  _padTouch.hidden = YES;
+              } else {
+                  _panel.hidden = NO;
+                  _padTouch.hidden = !_padOn;
+              }
+              _tab.hidden = NO;
+              _gear.hidden = NO;
+          }
+
+          - (void)kbp_reset {"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          old = """    _sens = 2.2f; _scrollSens = 4.0f; _keyOn = YES;
+              _sensS.value = _sens; _scrS.value = _scrollSens; _keySw.on = _keyOn;
+              _sensVal.text = @"2.2 倍"; _scrVal.text = @"4";
+              _leftBlock.hidden = NO;
+              [self kbp_saveprefs];"""
+          new = """    _sens = 2.2f; _scrollSens = 4.0f; _keyOn = YES; _padOn = YES; _directMode = NO;
+              _sensS.value = _sens; _scrS.value = _scrollSens; _keySw.on = _keyOn;
+              _padSw.on = _padOn; _modeSw.on = _directMode;
+              _sensVal.text = @"2.2 倍"; _scrVal.text = @"4";
+              _leftBlock.hidden = NO;
+              [self kbp_applymode];
+              [self kbp_saveprefs];"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          # ---------- D. bigger settings panel + new rows ----------
+          old = """        CGFloat ch = 330;"""
+          new = """        CGFloat ch = 470;"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          old = """        UILabel *mic = [[UILabel alloc] initWithFrame:CGRectMake(24, 232, cw - 48, 36)];"""
+          new = """        UILabel *l4 = [[UILabel alloc] initWithFrame:CGRectMake(24, 236, cw - 48, 24)];
+                  l4.text = @"显示右侧触控板（鼠标）";
+                  l4.textColor = [UIColor whiteColor];
+                  l4.font = [UIFont systemFontOfSize:15];
+                  [_setPanel addSubview:l4];
+
+                  _padSw = [[UISwitch alloc] initWithFrame:CGRectMake(cw - 75, 232, 51, 31)];
+                  _padSw.on = _padOn;
+                  [_padSw addTarget:self action:@selector(kbp_padChanged:) forControlEvents:UIControlEventValueChanged];
+                  [_setPanel addSubview:_padSw];
+
+                  UILabel *l5 = [[UILabel alloc] initWithFrame:CGRectMake(24, 284, cw - 48, 24)];
+                  l5.text = @"触屏模式（手指直接点画面）";
+                  l5.textColor = [UIColor whiteColor];
+                  l5.font = [UIFont systemFontOfSize:15];
+                  [_setPanel addSubview:l5];
+
+                  _modeSw = [[UISwitch alloc] initWithFrame:CGRectMake(cw - 75, 280, 51, 31)];
+                  _modeSw.on = _directMode;
+                  [_modeSw addTarget:self action:@selector(kbp_modeChanged:) forControlEvents:UIControlEventValueChanged];
+                  [_setPanel addSubview:_modeSw];
+
+                  UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(24, 320, cw - 48, 44)];
+                  hint.text = @"触屏模式下只保留左上「键鼠」和右上「设定」两个小按钮，其余区域直接点到电脑。";
+                  hint.textColor = [UIColor colorWithWhite:1.0 alpha:0.45];
+                  hint.font = [UIFont systemFontOfSize:12];
+                  hint.numberOfLines = 2;
+                  [_setPanel addSubview:hint];
+
+                  UILabel *mic = [[UILabel alloc] initWithFrame:CGRectMake(24, 366, cw - 48, 36)];"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          old = """    _setPanel.hidden = NO;
+          }"""
+          new = """    _setPanel.hidden = NO;
+              _setPanel.hidden = NO;
+          }"""
+          # no-op guard, keep single
+          s = s.replace(old, new, 1) if False else s
+
+          # ---------- E. apply prefs at init end ----------
+          old = """    [self kbp_loadprefs];
+              _leftBlock.hidden = !_keyOn;"""
+          new = """    [self kbp_loadprefs];
+              _leftBlock.hidden = !_keyOn;
+              _padTouch.hidden = !_padOn;
+              [self kbp_applymode];"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          # ---------- F. drag: shorter long-press, keep pan alive while dragging ----------
+          old = """    lp.minimumPressDuration = 0.35;"""
+          new = """    lp.minimumPressDuration = 0.18;
+              pan.cancelsTouchesInView = NO;
+              lp.cancelsTouchesInView = NO;"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          # ---------- G. hitTest: pass touches through when in direct mode ----------
+          old = """- (void)kbp_pan:(UIPanGestureRecognizer *)g {"""
+          new = """- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+              if (_directMode && _tab.hidden == NO) {
+                  CGPoint pTab = [_tab convertPoint:point fromView:self];
+                  if (CGRectContainsPoint(_tab.bounds, pTab)) {
+                      return [super hitTest:point withEvent:event];
+                  }
+                  CGPoint pGear = [_gear convertPoint:point fromView:self];
+                  if (CGRectContainsPoint(_gear.bounds, pGear)) {
+                      return [super hitTest:point withEvent:event];
+                  }
+                  return nil;
+              }
+              return [super hitTest:point withEvent:event];
+          }
+
+          - (void)kbp_pan:(UIPanGestureRecognizer *)g {"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          open(mp, 'w', encoding='utf-8').write(s)
+          print('v11 pad/direct-mode/drag patch applied')
+          print('PATCH V11 OK')
+          PY
+
       - name: Build unsigned
         run: |
           cd src
