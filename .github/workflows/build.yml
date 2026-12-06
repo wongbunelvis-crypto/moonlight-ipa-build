@@ -1161,14 +1161,13 @@ jobs:
               extra = anchor + """
 
               UIButton *kbpBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-              kbpBtn.frame = CGRectMake(self.view.bounds.size.width - 116,
-                                        self.view.bounds.size.height - 60, 100, 40);
+              kbpBtn.frame = CGRectMake(16, 96, 104, 40);
               [kbpBtn setTitle:@"键鼠设定" forState:UIControlStateNormal];
               [kbpBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
               kbpBtn.titleLabel.font = [UIFont boldSystemFontOfSize:15];
               kbpBtn.backgroundColor = [UIColor colorWithWhite:0.2 alpha:0.75];
               kbpBtn.layer.cornerRadius = 10;
-              kbpBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleTopMargin;
+              kbpBtn.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
               [kbpBtn addTarget:self action:@selector(openKBPSettings) forControlEvents:UIControlEventTouchUpInside];
               kbpBtn.tag = 9091;
               [self.view addSubview:kbpBtn];"""
