@@ -1641,6 +1641,29 @@ jobs:
           print('PATCH V17 OK')
           PY
 
+      - name: v18 add PS (guide) button
+        run: |
+          python3 - <<'PY'
+          import os, sys
+
+          ROOT = 'src'
+          os.chdir(ROOT)
+
+          mp = 'Limelight/Input/KeyboardSupport.m'
+          s = open(mp, encoding='utf-8').read()
+          assert 'LMPS5Pad (虚拟 PS5 手柄' in s, 'v17 not applied'
+
+          old = '''    [self p5_btn:@"L3" frame:CGRectMake(W / 2 - 78, H / 2 - 30, 70, 60) flag:LS_CLK_FLAG round:NO];'''
+          new = '''    [self p5_btn:@"PS" frame:CGRectMake(W / 2 - 36, H - 74, 72, 44) flag:SPECIAL_FLAG round:NO];
+              [self p5_btn:@"L3" frame:CGRectMake(W / 2 - 78, H / 2 - 30, 70, 60) flag:LS_CLK_FLAG round:NO];'''
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          # move the ≡ / ⧉ row slightly so PS is visibly separate (no change needed), just count
+          open(mp, 'w', encoding='utf-8').write(s)
+          print('PATCH V18 OK: PS (GUIDE / SPECIAL) button added at bottom centre')
+          PY
+
       - name: Build unsigned
         run: |
           cd src
