@@ -852,6 +852,343 @@ jobs:
           print('PATCH V11 OK')
           PY
 
+      - name: v12 full keyboard + settings on main screen
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          ROOT = 'src'
+          os.chdir(ROOT)
+
+          # ---------------- 1. keyboard layout data ----------------
+          def key(t, vk, u=1.0):
+              return '@[@"%s",@(%d),@(%.1f)]' % (t, vk, u)
+
+          rows = []
+          rows.append("        @[%s]," % ",".join(key("F%d" % (i + 1), 0x70 + i) for i in range(12)))
+
+          digits = ",".join(key(str(d), 0x31 + d - 1) for d in range(1, 10))
+          r1 = [key("`", 0xC0), digits, key("0", 0x30), key("-", 0xBD), key("=", 0xBB), key("⌫", 0x08, 1.6)]
+          rows.append("        @[%s]," % ",".join(r1))
+
+          letters_q = ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"]
+          r2 = [key("Tab", 0x09, 1.6)] + [key(c, 0x51 if c == "Q" else ord(c)) for c in letters_q] + \
+               [key("[", 0xDB), key("]", 0xDD), key("\\\\", 0xDC)]
+          rows.append("        @[%s]," % ",".join(r2))
+
+          letters_a = ["A", "S", "D", "F", "G", "H", "J", "K", "L"]
+          r3 = [key("Esc", 0x1B, 1.6)] + [key(c, ord(c)) for c in letters_a] + \
+               [key(";", 0xBA), key("'", 0xDE), key("↵", 0x0D, 2.2)]
+          rows.append("        @[%s]," % ",".join(r3))
+
+          letters_z = ["Z", "X", "C", "V", "B", "N", "M"]
+          r4 = [key("Shift", 0xA0, 1.8)] + [key(c, ord(c)) for c in letters_z] + \
+               [key(",", 0xBC), key(".", 0xBE), key("/", 0xBF), key("↑", 0x26)]
+          rows.append("        @[%s]," % ",".join(r4))
+
+          r5 = [key("Ctrl", 0xA2, 1.4), key("Alt", 0xA4, 1.4), key("←", 0x25), key("↓", 0x28),
+                key("→", 0x27), key("空格", 0x20, 6.0), key("Shift", 0xA1, 1.8)]
+          rows.append("        @[%s]," % ",".join(r5))
+          rows_block = "\n".join(rows)
+
+          mp = 'Limelight/Input/KeyboardSupport.m'
+          s = open(mp, encoding='utf-8').read()
+          assert 'kbp_applymode' in s, 'v11 patch not applied'
+
+          # ---------------- 2. ivar _kbView ----------------
+          old = """    BOOL _keyOn;
+              BOOL _padOn;"""
+          new = """    UIView *_kbView;
+              BOOL _keyOn;
+              BOOL _padOn;"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          # ---------------- 3. replace the old small keyboard block ----------------
+          start = "    // ---- left keyboard block (bottom-left) ----"
+          end = "    // ---- right touchpad ----"
+          i0 = s.index(start)
+          i1 = s.index(end, i0)
+          newblock = """    // ---- full width keyboard (bottom) ----
+              CGFloat kbH = H * 0.56;
+              _kbView = [[UIView alloc] initWithFrame:CGRectMake(0, H - kbH, W, kbH)];
+              _kbView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.32];
+              _kbView.autoresizingMask = UIViewAutoresizingFlexibleTopMargin;
+              [_panel addSubview:_kbView];
+              _leftBlock = _kbView;
+
+              NSArray *kbp_rows = @[
+          %s
+              ];
+
+              CGFloat kgap = 4.0;
+              CGFloat kmar = 4.0;
+              NSUInteger nrows = kbp_rows.count;
+              CGFloat krh = (kbH - kmar * 2 - kgap * (nrows - 1)) / (CGFloat)nrows;
+              for (NSUInteger r = 0; r < nrows; r++) {
+                  NSArray *row = kbp_rows[r];
+                  if (row.count == 0) continue;
+                  CGFloat units = 0;
+                  for (NSArray *k in row) { units += [k[2] floatValue]; }
+                  CGFloat uw = (W - kmar * 2 - kgap * (row.count - 1)) / units;
+                  CGFloat x = kmar;
+                  CGFloat y = kmar + r * (krh + kgap);
+                  for (NSArray *k in row) {
+                      CGFloat u = [k[2] floatValue];
+                      CGFloat kw = uw * u;
+                      [_kbView addSubview:[self kbp_button:k[0]
+                                                     frame:CGRectMake(x, y, kw, krh)
+                                                      code:[k[1] intValue]]];
+                      x += kw + kgap;
+                  }
+              }
+
+          """ % rows_block
+          s = s[:i0] + newblock + s[i1:]
+
+          # ---------------- 4. touchpad above keyboard ----------------
+          old = """    CGFloat padX = leftW + 8.0;
+              _padTouch = [[UIView alloc] initWithFrame:CGRectMake(padX, 0, W - padX, H)];"""
+          new = """    CGFloat padX = 8.0;
+              CGFloat padH = H - kbH - 16.0;
+              if (padH < 80) padH = H * 0.4;
+              _padTouch = [[UIView alloc] initWithFrame:CGRectMake(padX, 8, W - 16, padH)];"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          # ---------------- 5. settings now lives on the main screen, hide in-stream gear ----------------
+          old = """    [self addSubview:_gear];"""
+          new = """    [self addSubview:_gear];
+              _gear.hidden = YES;"""
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          open(mp, 'w', encoding='utf-8').write(s)
+          print('v12 keyboard + pad layout patched')
+
+          # ---------------- 6. header: declare KBPConfigVC ----------------
+          hp = 'Limelight/Input/KeyboardSupport.h'
+          h = open(hp, encoding='utf-8').read()
+          if 'KBPConfigVC' not in h:
+              h += """
+          @interface KBPConfigVC : UIViewController
+          + (void)presentFrom:(UIViewController *)from;
+          @end
+          """
+              open(hp, 'w', encoding='utf-8').write(h)
+              print('header extended')
+
+          # ---------------- 7. settings VC implementation ----------------
+          impl = r'''
+          #pragma mark - KBPConfigVC (键鼠设定，主界面用)
+
+          @implementation KBPConfigVC {
+              UISlider *_sensS;
+              UISlider *_scrS;
+              UILabel *_sensV;
+              UILabel *_scrV;
+              UISwitch *_keySw;
+              UISwitch *_padSw;
+              UISwitch *_modeSw;
+          }
+
+          + (void)presentFrom:(UIViewController *)from {
+              KBPConfigVC *vc = [[KBPConfigVC alloc] init];
+              vc.title = @"键鼠设定";
+              UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+              nav.modalPresentationStyle = UIModalPresentationFormSheet;
+              [from presentViewController:nav animated:YES completion:nil];
+          }
+
+          - (void)viewDidLoad {
+              [super viewDidLoad];
+              self.view.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1.0];
+              self.navigationItem.rightBarButtonItem =
+                  [[UIBarButtonItem alloc] initWithTitle:@"完成" style:UIBarButtonItemStyleDone
+                                                  target:self action:@selector(done)];
+              [self buildUI];
+          }
+
+          - (void)done { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+          - (CGFloat)f:(CGFloat)v { return v; }
+
+          - (void)buildUI {
+              NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+              CGFloat W = 520, y = 70;
+              UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(24, 24, W - 48, 30)];
+              t.text = @"键鼠覆盖层设定";
+              t.textColor = [UIColor whiteColor];
+              t.font = [UIFont boldSystemFontOfSize:20];
+              [self.view addSubview:t];
+
+              UILabel *l1 = [[UILabel alloc] initWithFrame:CGRectMake(24, y, 300, 24)];
+              l1.text = @"触控板灵敏度";
+              l1.textColor = [UIColor whiteColor];
+              l1.font = [UIFont systemFontOfSize:16];
+              [self.view addSubview:l1];
+
+              _sensV = [[UILabel alloc] initWithFrame:CGRectMake(W - 140, y, 116, 24)];
+              _sensV.textColor = [UIColor colorWithWhite:1.0 alpha:0.7];
+              _sensV.textAlignment = NSTextAlignmentRight;
+              _sensV.font = [UIFont systemFontOfSize:16];
+              [self.view addSubview:_sensV];
+
+              _sensS = [[UISlider alloc] initWithFrame:CGRectMake(24, y + 28, W - 48, 30)];
+              _sensS.minimumValue = 0.5f;
+              _sensS.maximumValue = 5.0f;
+              _sensS.value = [d objectForKey:@"kbpSens"] ? [d floatForKey:@"kbpSens"] : 2.2f;
+              [_sensS addTarget:self action:@selector(sensChanged) forControlEvents:UIControlEventValueChanged];
+              [self.view addSubview:_sensS];
+              _sensV.text = [NSString stringWithFormat:@"%.1f 倍", _sensS.value];
+              y += 80;
+
+              UILabel *l2 = [[UILabel alloc] initWithFrame:CGRectMake(24, y, 300, 24)];
+              l2.text = @"滚轮速度";
+              l2.textColor = [UIColor whiteColor];
+              l2.font = [UIFont systemFontOfSize:16];
+              [self.view addSubview:l2];
+
+              _scrV = [[UILabel alloc] initWithFrame:CGRectMake(W - 140, y, 116, 24)];
+              _scrV.textColor = [UIColor colorWithWhite:1.0 alpha:0.7];
+              _scrV.textAlignment = NSTextAlignmentRight;
+              _scrV.font = [UIFont systemFontOfSize:16];
+              [self.view addSubview:_scrV];
+
+              _scrS = [[UISlider alloc] initWithFrame:CGRectMake(24, y + 28, W - 48, 30)];
+              _scrS.minimumValue = 1.0f;
+              _scrS.maximumValue = 9.0f;
+              _scrS.value = [d objectForKey:@"kbpScroll"] ? [d floatForKey:@"kbpScroll"] : 4.0f;
+              [_scrS addTarget:self action:@selector(scrChanged) forControlEvents:UIControlEventValueChanged];
+              [self.view addSubview:_scrS];
+              _scrV.text = [NSString stringWithFormat:@"%.0f", _scrS.value];
+              y += 80;
+
+              UILabel *l3 = [[UILabel alloc] initWithFrame:CGRectMake(24, y, W - 110, 24)];
+              l3.text = @"显示键盘";
+              l3.textColor = [UIColor whiteColor];
+              l3.font = [UIFont systemFontOfSize:16];
+              [self.view addSubview:l3];
+
+              _keySw = [[UISwitch alloc] initWithFrame:CGRectMake(W - 80, y - 4, 51, 31)];
+              _keySw.on = [d objectForKey:@"kbpKeyOn"] ? [d boolForKey:@"kbpKeyOn"] : YES;
+              [_keySw addTarget:self action:@selector(keyChanged) forControlEvents:UIControlEventValueChanged];
+              [self.view addSubview:_keySw];
+              y += 52;
+
+              UILabel *l4 = [[UILabel alloc] initWithFrame:CGRectMake(24, y, W - 110, 24)];
+              l4.text = @"显示触控板（鼠标）";
+              l4.textColor = [UIColor whiteColor];
+              l4.font = [UIFont systemFontOfSize:16];
+              [self.view addSubview:l4];
+
+              _padSw = [[UISwitch alloc] initWithFrame:CGRectMake(W - 80, y - 4, 51, 31)];
+              _padSw.on = [d objectForKey:@"kbpPadOn"] ? [d boolForKey:@"kbpPadOn"] : YES;
+              [_padSw addTarget:self action:@selector(padChanged) forControlEvents:UIControlEventValueChanged];
+              [self.view addSubview:_padSw];
+              y += 52;
+
+              UILabel *l5 = [[UILabel alloc] initWithFrame:CGRectMake(24, y, W - 110, 24)];
+              l5.text = @"触屏模式（手指直接点画面）";
+              l5.textColor = [UIColor whiteColor];
+              l5.font = [UIFont systemFontOfSize:16];
+              [self.view addSubview:l5];
+
+              _modeSw = [[UISwitch alloc] initWithFrame:CGRectMake(W - 80, y - 4, 51, 31)];
+              _modeSw.on = [d objectForKey:@"kbpDirect"] ? [d boolForKey:@"kbpDirect"] : NO;
+              [_modeSw addTarget:self action:@selector(modeChanged) forControlEvents:UIControlEventValueChanged];
+              [self.view addSubview:_modeSw];
+              y += 56;
+
+              UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(24, y, W - 48, 46)];
+              hint.text = @"触屏模式下只保留左上「键鼠」小按钮，其余区域手指直接点到电脑。改动会保存，重新串流后生效。";
+              hint.textColor = [UIColor colorWithWhite:1.0 alpha:0.5];
+              hint.font = [UIFont systemFontOfSize:13];
+              hint.numberOfLines = 2;
+              [self.view addSubview:hint];
+
+              UIButton *r = [UIButton buttonWithType:UIButtonTypeSystem];
+              r.frame = CGRectMake(24, y + 60, W - 48, 44);
+              [r setTitle:@"恢复默认（2.2 倍 / 滚轮 4 / 全开 / 非触屏）" forState:UIControlStateNormal];
+              [r setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+              r.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.16];
+              r.layer.cornerRadius = 10;
+              [r addTarget:self action:@selector(resetAll) forControlEvents:UIControlEventTouchUpInside];
+              [self.view addSubview:r];
+          }
+
+          - (void)sensChanged {
+              [[NSUserDefaults standardUserDefaults] setFloat:_sensS.value forKey:@"kbpSens"];
+              _sensV.text = [NSString stringWithFormat:@"%.1f 倍", _sensS.value];
+          }
+
+          - (void)scrChanged {
+              [[NSUserDefaults standardUserDefaults] setFloat:_scrS.value forKey:@"kbpScroll"];
+              _scrV.text = [NSString stringWithFormat:@"%.0f", _scrS.value];
+          }
+
+          - (void)keyChanged { [[NSUserDefaults standardUserDefaults] setBool:_keySw.on forKey:@"kbpKeyOn"]; }
+          - (void)padChanged { [[NSUserDefaults standardUserDefaults] setBool:_padSw.on forKey:@"kbpPadOn"]; }
+          - (void)modeChanged { [[NSUserDefaults standardUserDefaults] setBool:_modeSw.on forKey:@"kbpDirect"]; }
+
+          - (void)resetAll {
+              NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+              [d setFloat:2.2f forKey:@"kbpSens"];
+              [d setFloat:4.0f forKey:@"kbpScroll"];
+              [d setBool:YES forKey:@"kbpKeyOn"];
+              [d setBool:YES forKey:@"kbpPadOn"];
+              [d setBool:NO forKey:@"kbpDirect"];
+              _sensS.value = 2.2f; _scrS.value = 4.0f;
+              _keySw.on = YES; _padSw.on = YES; _modeSw.on = NO;
+              _sensV.text = @"2.2 倍"; _scrV.text = @"4";
+          }
+
+          @end
+          '''
+          if 'KBPConfigVC (键鼠设定' not in s:
+              s = s + impl
+              open(mp, 'w', encoding='utf-8').write(s)
+              print('KBPConfigVC appended')
+
+          # ---------------- 8. main screen entry ----------------
+          fm = 'Limelight/ViewControllers/MainFrameViewController.m'
+          f = open(fm, encoding='utf-8').read()
+          if 'KBPConfigVC' not in f:
+              f = f.replace('#import "ConnectionHelper.h"',
+                            '#import "ConnectionHelper.h"\n#import "KeyboardSupport.h"', 1)
+              anchor = """    // Set the gesture
+              [self.view addGestureRecognizer:self.revealViewController.panGestureRecognizer];"""
+              extra = anchor + """
+
+              UIButton *kbpBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+              kbpBtn.frame = CGRectMake(self.view.bounds.size.width - 116,
+                                        self.view.bounds.size.height - 60, 100, 40);
+              [kbpBtn setTitle:@"键鼠设定" forState:UIControlStateNormal];
+              [kbpBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+              kbpBtn.titleLabel.font = [UIFont boldSystemFontOfSize:15];
+              kbpBtn.backgroundColor = [UIColor colorWithWhite:0.2 alpha:0.75];
+              kbpBtn.layer.cornerRadius = 10;
+              kbpBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleTopMargin;
+              [kbpBtn addTarget:self action:@selector(openKBPSettings) forControlEvents:UIControlEventTouchUpInside];
+              kbpBtn.tag = 9091;
+              [self.view addSubview:kbpBtn];"""
+              assert anchor in f
+              f = f.replace(anchor, extra, 1)
+
+              m2 = """- (void)viewDidLoad
+          {"""
+              assert m2 in f
+              f = f.replace(m2, """- (void)openKBPSettings {
+              [KBPConfigVC presentFrom:self];
+          }
+
+          """ + m2, 1)
+              open(fm, 'w', encoding='utf-8').write(f)
+              print('main screen button added')
+
+          print('PATCH V12 OK')
+          PY
+
       - name: Build unsigned
         run: |
           cd src
