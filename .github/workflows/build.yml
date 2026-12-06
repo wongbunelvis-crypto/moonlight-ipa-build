@@ -1664,6 +1664,80 @@ jobs:
           print('PATCH V18 OK: PS (GUIDE / SPECIAL) button added at bottom centre')
           PY
 
+      - name: v19 controller arrival + keepalive
+        run: |
+          python3 - <<'PY'
+          import os, sys
+
+          ROOT = 'src'
+          os.chdir(ROOT)
+
+          mp = 'Limelight/Input/KeyboardSupport.m'
+          s = open(mp, encoding='utf-8').read()
+          assert 'LMPS5Pad' in s, 'v17 not applied'
+
+          old_iv = '''    short _lx, _ly, _rx, _ry;
+          }'''
+          new_iv = '''    short _lx, _ly, _rx, _ry;
+              NSTimer *_beat;
+          }'''
+          assert old_iv in s
+          s = s.replace(old_iv, new_iv, 1)
+
+          old = '''- (void)p5_push {
+              p5_send(_flags, _lt, _rt, _lx, _ly, _rx, _ry);
+          }'''
+          new = '''- (void)p5_push {
+              p5_send(_flags, _lt, _rt, _lx, _ly, _rx, _ry);
+          }
+
+          - (void)p5_arrival {
+              LiSendControllerArrivalEvent(0, 0x1, LI_CTYPE_PS,
+                  A_FLAG | B_FLAG | X_FLAG | Y_FLAG |
+                  UP_FLAG | DOWN_FLAG | LEFT_FLAG | RIGHT_FLAG |
+                  LB_FLAG | RB_FLAG | PLAY_FLAG | BACK_FLAG |
+                  LS_CLK_FLAG | RS_CLK_FLAG | SPECIAL_FLAG,
+                  LI_CCAP_ANALOG_TRIGGERS);
+          }
+
+          - (void)p5_beat:(NSTimer *)t {
+              if (_panel.hidden) return;
+              [self p5_arrival];
+              [self p5_push];
+          }'''
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          old = '''- (void)p5_toggle {
+              _panel.hidden = !_panel.hidden;'''
+          new = '''- (void)p5_toggle {
+              _panel.hidden = !_panel.hidden;
+              if (!_panel.hidden) {
+                  [self p5_arrival];
+              }'''
+          assert old in s
+          s = s.replace(old, new, 1)
+
+          old2 = '''    [self p5_push];
+              return self;
+          }'''
+          new2 = '''    [self p5_arrival];
+              [self p5_push];
+              __weak typeof(self) wk = self;
+              _beat = [NSTimer scheduledTimerWithTimeInterval:4.0 repeats:YES block:^(NSTimer *tt) {
+                  typeof(self) st = wk;
+                  if (!st) return;
+                  [st p5_beat:tt];
+              }];
+              return self;
+          }'''
+          assert old2 in s
+          s = s.replace(old2, new2, 1)
+
+          open(mp, 'w', encoding='utf-8').write(s)
+          print('PATCH V19 OK: controller arrival + 4s keepalive')
+          PY
+
       - name: Build unsigned
         run: |
           cd src
