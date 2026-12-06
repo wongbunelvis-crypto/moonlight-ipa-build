@@ -5,8 +5,6 @@ on:
 jobs:
   build:
     runs-on: macos-15
-    env:
-      LM_HOST: ${{ vars.LM_HOST_IP }}
     steps:
       - name: Clone Moonlight iOS
         run: git clone --recursive --depth 1 https://github.com/moonlight-stream/moonlight-ios.git src
@@ -399,19 +397,276 @@ jobs:
           PY
           python3 - <<'PY2'
           import os
-          HOST = (os.environ.get('LM_HOST') or '').strip() or '192.168.1.100'
-          print('host =', HOST if HOST != '192.168.1.100' else 'placeholder')
           for dp,_,fs in os.walk('src'):
               for f in fs:
                   if not f.endswith(('.m','.h','.storyboard')): continue
                   p=os.path.join(dp,f)
                   t=open(p,encoding='utf-8',errors='surrogateescape').read()
                   if '1.64.18.172' in t:
-                      t=t.replace('1.64.18.172',HOST)
+                      t=t.replace('1.64.18.172','58.152.231.78')
                       open(p,'w',encoding='utf-8',errors='surrogateescape').write(t)
-                      print('host written into',p)
+                      print('ip updated in',p)
           print('ip refresh done')
           PY2
+
+      - name: v10 settings panel (sensitivity)
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          ROOT = sys.argv[1] if len(sys.argv) > 1 else 'src'
+          os.chdir(ROOT)
+
+          mp = 'Limelight/Input/KeyboardSupport.m'
+          s = open(mp, encoding='utf-8').read()
+          assert 'LMKBPad' in s, 'v9 patch not applied'
+
+          # ---------- A. ivars ----------
+          old_ivar = """@implementation LMKBPad {
+              UIView *_panel;
+              UIView *_padTouch;
+              UIButton *_tab;
+          }"""
+          new_ivar = """@implementation LMKBPad {
+              UIView *_panel;
+              UIView *_padTouch;
+              UIButton *_tab;
+              UIButton *_gear;
+              UIView *_leftBlock;
+              UIView *_setPanel;
+              UISlider *_sensS;
+              UISlider *_scrS;
+              UILabel *_sensVal;
+              UILabel *_scrVal;
+              UISwitch *_keySw;
+              CGFloat _sens;
+              CGFloat _scrollSens;
+              BOOL _keyOn;
+          }"""
+          assert old_ivar in s
+          s = s.replace(old_ivar, new_ivar, 1)
+
+          # ---------- B. sensitivity in gestures ----------
+          old_pan = """    if (g.numberOfTouches >= 2) {
+                  int s = (int)(p.y * 4.0);
+                  if (s != 0) {
+                      LiSendHighResScrollEvent((short)(-s));
+                  }
+              } else {
+                  LiSendMouseMoveEvent((short)(p.x * 2.2), (short)(p.y * 2.2));
+              }"""
+          new_pan = """    if (g.numberOfTouches >= 2) {
+                  int s = (int)(p.y * _scrollSens);
+                  if (s != 0) {
+                      LiSendHighResScrollEvent((short)(-s));
+                  }
+              } else {
+                  LiSendMouseMoveEvent((short)(p.x * _sens), (short)(p.y * _sens));
+              }"""
+          assert old_pan in s
+          s = s.replace(old_pan, new_pan, 1)
+
+          # ---------- C. settings methods (inserted before init) ----------
+          anchor_init = "- (id)initWithFrame:(CGRect)frame {"
+          assert anchor_init in s
+
+          METHODS = r'''
+          - (void)kbp_loadprefs {
+              NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+              _sens = [d objectForKey:@"kbpSens"] ? [d floatForKey:@"kbpSens"] : 2.2f;
+              _scrollSens = [d objectForKey:@"kbpScroll"] ? [d floatForKey:@"kbpScroll"] : 4.0f;
+              _keyOn = [d objectForKey:@"kbpKeyOn"] ? [d boolForKey:@"kbpKeyOn"] : YES;
+          }
+
+          - (void)kbp_saveprefs {
+              NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+              [d setFloat:_sens forKey:@"kbpSens"];
+              [d setFloat:_scrollSens forKey:@"kbpScroll"];
+              [d setBool:_keyOn forKey:@"kbpKeyOn"];
+              [d synchronize];
+          }
+
+          - (void)kbp_sensChanged:(UISlider *)sl {
+              _sens = sl.value;
+              _sensVal.text = [NSString stringWithFormat:@"%.1f 倍", _sens];
+              [self kbp_saveprefs];
+          }
+
+          - (void)kbp_scrChanged:(UISlider *)sl {
+              _scrollSens = sl.value;
+              _scrVal.text = [NSString stringWithFormat:@"%.0f", _scrollSens];
+              [self kbp_saveprefs];
+          }
+
+          - (void)kbp_keyChanged:(UISwitch *)sw {
+              _keyOn = sw.on;
+              _leftBlock.hidden = !_keyOn;
+              [self kbp_saveprefs];
+          }
+
+          - (void)kbp_reset {
+              _sens = 2.2f; _scrollSens = 4.0f; _keyOn = YES;
+              _sensS.value = _sens; _scrS.value = _scrollSens; _keySw.on = _keyOn;
+              _sensVal.text = @"2.2 倍"; _scrVal.text = @"4";
+              _leftBlock.hidden = NO;
+              [self kbp_saveprefs];
+          }
+
+          - (void)kbp_openSettings {
+              if (!_setPanel) {
+                  CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
+                  CGFloat cw = MIN(W - 80, 520);
+                  CGFloat ch = 330;
+                  _setPanel = [[UIView alloc] initWithFrame:CGRectMake((W - cw) / 2, (H - ch) / 2, cw, ch)];
+                  _setPanel.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.92];
+                  _setPanel.layer.cornerRadius = 16;
+                  _setPanel.layer.borderWidth = 1;
+                  _setPanel.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
+
+                  UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(24, 16, cw - 48, 30)];
+                  t.text = @"键鼠设定";
+                  t.textColor = [UIColor whiteColor];
+                  t.font = [UIFont boldSystemFontOfSize:19];
+                  [_setPanel addSubview:t];
+
+                  UILabel *l1 = [[UILabel alloc] initWithFrame:CGRectMake(24, 62, 200, 24)];
+                  l1.text = @"触控板灵敏度";
+                  l1.textColor = [UIColor whiteColor];
+                  l1.font = [UIFont systemFontOfSize:15];
+                  [_setPanel addSubview:l1];
+
+                  _sensVal = [[UILabel alloc] initWithFrame:CGRectMake(cw - 110, 62, 90, 24)];
+                  _sensVal.textColor = [UIColor colorWithWhite:1.0 alpha:0.7];
+                  _sensVal.font = [UIFont systemFontOfSize:15];
+                  _sensVal.textAlignment = NSTextAlignmentRight;
+                  [_setPanel addSubview:_sensVal];
+
+                  _sensS = [[UISlider alloc] initWithFrame:CGRectMake(24, 90, cw - 48, 30)];
+                  _sensS.minimumValue = 0.5f;
+                  _sensS.maximumValue = 5.0f;
+                  _sensS.value = _sens;
+                  [_sensS addTarget:self action:@selector(kbp_sensChanged:) forControlEvents:UIControlEventValueChanged];
+                  [_setPanel addSubview:_sensS];
+
+                  UILabel *l2 = [[UILabel alloc] initWithFrame:CGRectMake(24, 128, 200, 24)];
+                  l2.text = @"滚轮速度";
+                  l2.textColor = [UIColor whiteColor];
+                  l2.font = [UIFont systemFontOfSize:15];
+                  [_setPanel addSubview:l2];
+
+                  _scrVal = [[UILabel alloc] initWithFrame:CGRectMake(cw - 110, 128, 90, 24)];
+                  _scrVal.textColor = [UIColor colorWithWhite:1.0 alpha:0.7];
+                  _scrVal.font = [UIFont systemFontOfSize:15];
+                  _scrVal.textAlignment = NSTextAlignmentRight;
+                  [_setPanel addSubview:_scrVal];
+
+                  _scrS = [[UISlider alloc] initWithFrame:CGRectMake(24, 156, cw - 48, 30)];
+                  _scrS.minimumValue = 1.0f;
+                  _scrS.maximumValue = 9.0f;
+                  _scrS.value = _scrollSens;
+                  [_scrS addTarget:self action:@selector(kbp_scrChanged:) forControlEvents:UIControlEventValueChanged];
+                  [_setPanel addSubview:_scrS];
+
+                  UILabel *l3 = [[UILabel alloc] initWithFrame:CGRectMake(24, 196, cw - 48, 24)];
+                  l3.text = @"显示左侧键盘块";
+                  l3.textColor = [UIColor whiteColor];
+                  l3.font = [UIFont systemFontOfSize:15];
+                  [_setPanel addSubview:l3];
+
+                  _keySw = [[UISwitch alloc] initWithFrame:CGRectMake(cw - 75, 192, 51, 31)];
+                  _keySw.on = _keyOn;
+                  [_keySw addTarget:self action:@selector(kbp_keyChanged:) forControlEvents:UIControlEventValueChanged];
+                  [_setPanel addSubview:_keySw];
+
+                  UILabel *mic = [[UILabel alloc] initWithFrame:CGRectMake(24, 232, cw - 48, 36)];
+                  mic.text = @"麦克风：串流协议没有回传通道，做不了";
+                  mic.textColor = [UIColor colorWithWhite:1.0 alpha:0.45];
+                  mic.font = [UIFont systemFontOfSize:13];
+                  mic.numberOfLines = 2;
+                  [_setPanel addSubview:mic];
+
+                  UIButton *r = [UIButton buttonWithType:UIButtonTypeSystem];
+                  r.frame = CGRectMake(24, ch - 62, (cw - 60) / 2, 42);
+                  [r setTitle:@"恢复默认" forState:UIControlStateNormal];
+                  [r setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+                  r.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.18];
+                  r.titleLabel.font = [UIFont boldSystemFontOfSize:15];
+                  r.layer.cornerRadius = 10;
+                  [r addTarget:self action:@selector(kbp_reset) forControlEvents:UIControlEventTouchUpInside];
+                  [_setPanel addSubview:r];
+
+                  UIButton *c = [UIButton buttonWithType:UIButtonTypeSystem];
+                  c.frame = CGRectMake(cw / 2 + 6, ch - 62, (cw - 60) / 2, 42);
+                  [c setTitle:@"关闭" forState:UIControlStateNormal];
+                  [c setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+                  c.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.30];
+                  c.titleLabel.font = [UIFont boldSystemFontOfSize:15];
+                  c.layer.cornerRadius = 10;
+                  [c addTarget:self action:@selector(kbp_closeSettings) forControlEvents:UIControlEventTouchUpInside];
+                  [_setPanel addSubview:c];
+
+                  _setPanel.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                                               UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+                  [self addSubview:_setPanel];
+
+                  _sensVal.text = [NSString stringWithFormat:@"%.1f 倍", _sens];
+                  _scrVal.text = [NSString stringWithFormat:@"%.0f", _scrollSens];
+              }
+              _setPanel.hidden = NO;
+          }
+
+          - (void)kbp_closeSettings {
+              _setPanel.hidden = YES;
+          }
+
+          '''
+          s = s.replace(anchor_init, METHODS + anchor_init, 1)
+
+          # ---------- D. wheel button in init ----------
+          anchor_tab = "    [self addSubview:_tab];"
+          assert anchor_tab in s
+          GEAR = """
+              _gear = [UIButton buttonWithType:UIButtonTypeSystem];
+              _gear.frame = CGRectMake(W - 64, H * 0.06, 56, 28);
+              [_gear setTitle:@"设定" forState:UIControlStateNormal];
+              [_gear setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+              _gear.titleLabel.font = [UIFont boldSystemFontOfSize:13];
+              _gear.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+              _gear.layer.cornerRadius = 6;
+              [_gear addTarget:self action:@selector(kbp_openSettings) forControlEvents:UIControlEventTouchUpInside];
+              _gear.autoresizingMask = UIViewAutoresizingFlexibleTopMargin;
+              [self addSubview:_gear];
+          """
+          s = s.replace(anchor_tab, anchor_tab + GEAR, 1)
+
+          # ---------- E. keep reference to left block ----------
+          anchor_left = "    left.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.30];"
+          if anchor_left in s:
+              s = s.replace(anchor_left, anchor_left + "\n    _leftBlock = left;", 1)
+          else:
+              # 左块透明度可能已被别的补丁改过，用宽松匹配
+              s = re.sub(r"(left\.backgroundColor = \[UIColor colorWithWhite:0\.0 alpha:0\.3[0-9]*\];)",
+                         r"\1\n    _leftBlock = left;", s, count=1)
+
+          # ---------- F. load prefs at the end of init ----------
+          old_ret = """    return self;
+          }
+
+          - (void)kbp_pan:"""
+          new_ret = """    [self kbp_loadprefs];
+              _leftBlock.hidden = !_keyOn;
+
+              return self;
+          }
+
+          - (void)kbp_pan:"""
+          assert old_ret in s
+          s = s.replace(old_ret, new_ret, 1)
+
+          open(mp, 'w', encoding='utf-8').write(s)
+          print('v10 settings patch applied')
+          print('PATCH V10 OK')
+          PY
 
       - name: Build unsigned
         run: |
@@ -432,4 +687,3 @@ jobs:
           name: Moonlight-zh-nopin-ipa
           path: out/Moonlight-zh-nopin.ipa
           retention-days: 1
-
