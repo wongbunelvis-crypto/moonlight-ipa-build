@@ -1525,8 +1525,12 @@ jobs:
               [self addSubview:_panel];
 
               CGFloat sw = MIN(W, H) * 0.30;
-              _stickL = [self p5_stickBase:CGRectMake(24, H - sw - 24, sw, sw) knob:&_knobL];
-              _stickR = [self p5_stickBase:CGRectMake(W - sw - 24, H - sw - 24, sw, sw) knob:&_knobR];
+              UIView *kL = nil;
+              UIView *kR = nil;
+              _stickL = [self p5_stickBase:CGRectMake(24, H - sw - 24, sw, sw) knob:&kL];
+              _stickR = [self p5_stickBase:CGRectMake(W - sw - 24, H - sw - 24, sw, sw) knob:&kR];
+              _knobL = kL;
+              _knobR = kR;
 
               CGFloat bs = 54.0, gap = 8.0;
               CGFloat fx = W - sw - 24 - bs - 10, fy = H - sw - 24 - bs - 10;
